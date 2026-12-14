@@ -70,6 +70,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ''
           TELEGRAM_ADMIN_IDS: ''
+          TELEGRAM_MODE: private
           ADMIN_TOKEN: audit-local-only-token
           HOST: 127.0.0.1
           PORT: '13841'
@@ -89,6 +90,7 @@ jobs:
           fixture_pid=$!
           trap 'kill "$fixture_pid" || true' EXIT
           for attempt in {1..30}; do curl -fsS "${AUDIT_URL}health" >/dev/null && break; sleep 1; done
+          node test/browser/client-panels.cjs
           AUDIT_OUTPUT="$RUNNER_TEMP/ui-workspace" node scripts/audit-mobile-workspace.cjs
           AUDIT_OUTPUT="$RUNNER_TEMP/ui-client" node scripts/audit-client-chat.cjs
           AUDIT_OUTPUT="$RUNNER_TEMP/ui-devices" node scripts/audit-lampac-devices.cjs

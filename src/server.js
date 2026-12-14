@@ -1240,7 +1240,10 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
+const hostSampler=require('./server-metrics').createServerMetrics();
 function detailedHealth() {
+  const metrics=hostSampler.sample();
+  const hostMetrics={cpuPercent:metrics.cpuPercent,memoryPercent:metrics.totalMemory?100*metrics.usedMemory/metrics.totalMemory:null,uptimeSeconds:metrics.uptime};
   const transports = { websocket: 0, polling: 0, other: 0 };
   for (const socket of io.sockets.sockets.values()) {
     const name = socket.conn?.transport?.name;
@@ -1250,6 +1253,7 @@ function detailedHealth() {
   return {
     ok: true,
     version: process.env.APP_VERSION || 'unknown',
+    hostMetrics,
     uptime: Math.floor(process.uptime()),
     realtime: {
       path: REALTIME_PATH,

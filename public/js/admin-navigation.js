@@ -74,3 +74,55 @@
   new MutationObserver(schedule).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   schedule();
 })();
+
+// Compact section picker shared by the toolbar and the phone navigation.
+(() => {
+  const picker=document.createElement('dialog');
+  picker.id='workspace-picker';
+  picker.setAttribute('aria-labelledby','ws-picker-title');
+  picker.innerHTML=`<header><strong id="ws-picker-title">Все разделы</strong><button class="ghost" type="button">Закрыть</button></header>
+    <input type="search" aria-label="Поиск раздела" placeholder="Найти раздел">
+    <div class="ws-results"></div>
+    <footer><button class="ghost" type="button">Сбросить кэш</button></footer>`;
+  document.body.append(picker);
+  const search=picker.querySelector('input'),list=picker.querySelector('.ws-results');
+  const storageKey='workspace.favoriteSections';
+  let stars=new Set();
+  try { stars=new Set(JSON.parse(localStorage.getItem(storageKey))); } catch {}
+  function draw(){
+    const query=search.value.toLowerCase().trim();
+    const entries=AdminShell.modules.filter(m=>(!m.manager||S.permissions.canManageSettings)&&m.label.toLowerCase().includes(query));
+    entries.sort((a,b)=>Number(stars.has(b.id))-Number(stars.has(a.id)));
+    list.innerHTML=entries.map(m=>`<div><button data-section="${m.id}">${esc(m.label)}</button>
+      <button data-star="${m.id}" aria-pressed="${stars.has(m.id)}" aria-label="Избранное · ${esc(m.label)}">${stars.has(m.id)?'★':'☆'}</button></div>`).join('')||'<p>Разделов не найдено</p>';
+  }
+  function show(){
+    search.value='';
+    draw();
+    picker.showModal();
+    list.scrollTop=0;
+  }
+  picker.querySelector('header button').onclick=()=>picker.close();
+  search.oninput=draw;
+  list.onclick=e=>{
+    const button=e.target.closest('button');
+    if(!button)return;
+    const {section,star}=button.dataset;
+    if(section){picker.close();setView(section);return;}
+    if(stars.has(star))stars.delete(star);else stars.add(star);
+    try {localStorage.setItem(storageKey,JSON.stringify([...stars]));}catch{}
+    draw();
+    list.querySelector(`[data-star="${star}"]`)?.focus();
+  };
+  document.querySelectorAll('[data-dock]').forEach(button=>{
+    button.onclick=()=>button.dataset.dock==='more'?show():setView(button.dataset.dock);
+  });
+  const reset=document.getElementById('cache-reset-btn');
+  const tools=document.createElement('button');
+  tools.className='ghost ws-tools';
+  tools.textContent='Разделы';
+  tools.onclick=show;
+  reset.before(tools);
+  picker.querySelector('footer button').onclick=()=>{picker.close();reset.click();};
+  picker.onclick=e=>{if(e.target===picker&& !picker.matches(':hover'))picker.close();};
+})();

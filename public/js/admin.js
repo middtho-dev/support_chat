@@ -292,6 +292,7 @@ function bindStaticUi() {
 
 function login() { const token = $('tok').value.trim(); if (!token) return; S.token = token; $('lbtn').disabled = true; $('lerr').textContent = ''; setConn(''); socket.connect(); }
 function logout() {
+  window.TalkPanel?.reset?.(); window.Kv9Panel?.reset?.();
   SafeStorage.session.removeItem('admin_token');
   S.token = null; AdminShell.reset(); socket.disconnect();
   Object.assign(S, { tickets: [], current: null, messages: [], settings: null, operators: [], maintenance: null, systemHealth: null, settingsDirty: false, settingsSaving: false, settingsDrafts:{}, settingsScope:null, file: null, pendingReply: null, permissions: { canManageSettings: false } });
@@ -1404,7 +1405,7 @@ function renderMaintenance() {
         <div><dt>Последняя успешная доставка</dt><dd>${esc(fmtStatusDate(tgDelivery.lastSuccessAt))}</dd></div>
         <div><dt>Самое старое входящее</dt><dd>${tgDelivery.oldestIncomingMessageSeconds == null ? '—' : `${Number(tgDelivery.oldestIncomingMessageSeconds)} сек.`}</dd></div>
         <div><dt>Самый старый ответ клиенту</dt><dd>${tgDelivery.oldestCustomerReplySeconds == null ? '—' : `${Number(tgDelivery.oldestCustomerReplySeconds)} сек.`}</dd></div>
-        <div><dt>Ожидают уведомления о закрытии</dt><dd>${Number(tg?.closures?.pending||0)} · с ошибками ${Number(tg?.closures?.failed||0)}</dd></div>
+        <div><dt>Ожидают уведомления о закрытии</dt><dd>${Number(tg?.closures?.pending||0)} · заблокировано ${Number(tg?.closures?.blocked||0)}</dd></div>
         <div><dt>Threaded Mode</dt><dd>${tg?.threadedModeEnabled ? 'включён' : 'не подтверждён'}</dd></div>
       </dl>
       ${tgDelivery.lastError ? `<div class="health-error">${esc(tgDelivery.lastError)}</div>` : ''}

@@ -23,6 +23,9 @@ def discover(repository):
  for label,location in [('lampac-config','/opt/lampac/init.conf'),('lampac-database','/opt/lampac/database'),('torrserver-access','/opt/lampac/data/ts/accs.db'),('caddy-config','/etc/caddy/Caddyfile'),('lampac-unit','/etc/systemd/system/lampac-workspace.service')]:
   p=pathlib.Path(location)
   if p.exists():sources[label]=p
+ for label,location in [('talk-data','/srv/kv9-talk-data'),('talk-releases','/srv/kv9-talk-releases'),('talk-downloads','/srv/kv9-talk-downloads'),('kv9-updates','/srv/kv9-updates'),('talk-compose','/opt/kv9-talk/compose.yaml'),('talk-env','/etc/kv9-talk.env'),('talk-livekit-env','/etc/kv9-talk-livekit.env'),('talk-workspace-env','/etc/kv9-talk-workspace.env')]:
+  if pathlib.Path(location).exists():sources[label]=pathlib.Path(location)
+  elif label.startswith('talk-') and pathlib.Path('/opt/kv9-talk/compose.yaml').exists():raise ValueError('Missing source: '+label)
  return sources,images
 
 def source_files(source):
@@ -34,13 +37,32 @@ def source_files(source):
   if relative.parts[0] in ['files','tmp','cache','workspace-cache']:continue
   yield relative,p
 
+def copy_quiescent(source,target):
+ def signature():
+  stat=source.stat()
+  if any(pathlib.Path(str(source)+suffix).exists() for suffix in ('-wal','-shm','-journal')):
+   raise ValueError('Active SQLite journal requires online backup')
+  return stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns
+ before=signature()
+ shutil.copyfile(source,target)
+ if before!=signature():raise ValueError('Database changed during snapshot')
+
 def put_object(source,objects,temporary):
  with source.open('rb') as handle:is_sqlite=handle.read(16)==b'SQLite format 3\x00'
  actual=source
  if is_sqlite:
   actual=temporary/'database.db'
-  with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as original,sqlite3.connect(actual) as copied:
-   original.backup(copied)
+  from contextlib import closing
+  try:
+   with closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as original,closing(sqlite3.connect(actual)) as copied:
+    original.execute('PRAGMA schema_version').fetchone()
+    original.backup(copied)
+  except sqlite3.OperationalError as error:
+   # Dormant WAL databases can require creation of -shm even for read-only access.
+   # Never ignore a live journal. Read only a stable, private copy in this case.
+   if getattr(error,'sqlite_errorcode',0)&255 != sqlite3.SQLITE_CANTOPEN:raise
+   copy_quiescent(source,actual)
+  with closing(sqlite3.connect(actual)) as copied:
    if copied.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('SQLite integrity failure')
  digest=hashlib.sha256();tmp=temporary/'object'
  before=actual.stat()
@@ -84,7 +106,10 @@ def snapshot(destination,sources,retain=7,images=None):
     source=pathlib.Path(raw).resolve()
     if not source.exists():raise ValueError('Missing backup source')
     if source.is_dir() and destination.is_relative_to(source):raise ValueError('Backup overlaps source')
-    for relative,p in source_files(source):manifest['files'].append({'path':label+'/'+relative.as_posix(),'uid':p.stat().st_uid,'gid':p.stat().st_gid,'mode':p.stat().st_mode&0o777,**put_object(p,objects,pathlib.Path(tmp))})
+    try:
+     for relative,p in source_files(source):manifest['files'].append({'path':label+'/'+relative.as_posix(),'uid':p.stat().st_uid,'gid':p.stat().st_gid,'mode':p.stat().st_mode&0o777,**put_object(p,objects,pathlib.Path(tmp))})
+    except Exception as exc:
+     raise RuntimeError(f'{label}: {type(exc).__name__} {getattr(exc,"sqlite_errorname","")}') from exc
   manifest['uniqueObjects']=verify(destination,manifest);manifest['bytes']=sum(item['size'] for item in manifest['files'])
   name=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json';atomic_json(manifests/name,manifest)
   saved=sorted(manifests.glob('*.json'));keep=saved[-max(1,retain):]

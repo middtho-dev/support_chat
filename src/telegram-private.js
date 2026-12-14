@@ -18,7 +18,11 @@ const {createLivePanels}=require('./telegram-live-panels');
 const {createServerMetrics}=require('./server-metrics');
 const {createCustomerCloseRequests}=require('./customer-close-requests');
 const closeRequests=createCustomerCloseRequests(db.db);
-const closureDelivery=require('./ticket-closures').createTicketClosures(db.db);
+const {createTicketClosures,currentClosure}=require('./ticket-closures');
+const closureDelivery=createTicketClosures(db.db);
+const validClosure=db.db.prepare(`SELECT 1 FROM tickets t WHERE t.id=? AND ${currentClosure}`);
+const retireOldClosures=db.db.prepare(`UPDATE ticket_closure_delivery SET state='superseded'
+  WHERE state='blocked' AND NOT EXISTS(SELECT 1 FROM tickets t WHERE t.id=ticket_id AND ${currentClosure})`);
 const closePromptOperations=new Map();
 const SINGLE_DIALOG=process.env.TELEGRAM_OPERATOR_LAYOUT!=='topics';
 const { cleanupExpired, permanentDeletionError } = require('./telegram-cleanup');
@@ -1948,12 +1952,22 @@ async function showClosedCustomerLauncher(ticket, reason, options = {}) {
   closingCustomerTickets.add(fresh.id);
   try {
     await customerControlMessages.get(fresh.id)?.catch(() => {});
+    if(!validClosure.get(fresh.id))return 'superseded';
     await clearCustomerTicketChat(fresh, options);
-    return await ensureCustomerControlMessage(fresh, {
+    if(!validClosure.get(fresh.id))return 'superseded';
+    const sent=await ensureCustomerControlMessage(fresh, {
       forceNew: true,
       repin: true,
       reason
     });
+    if(!validClosure.get(fresh.id)){
+      if(sent){
+        await deleteTelegramMessage(fresh.telegram_customer_chat_id,sent);
+        db.clearTelegramCustomerControlMessage.run(fresh.id,sent);
+      }
+      return 'superseded';
+    }
+    return sent;
   } finally {
     closingCustomerTickets.delete(fresh.id);
   }
@@ -3559,7 +3573,7 @@ async function deliverCustomerReplyNow(ticket, message, chatId) {
       message?.sender !== 'support') {
     return null;
   }
-  if(fresh.status==='closed'){const active=db.getOpenTicketByTelegramCustomer.get(String(fresh.telegram_customer_id));if(active&&active.id!==fresh.id)return null;}
+  if(fresh.status==='closed'&&!validClosure.get(fresh.id))return null;
   const saved = db.getMessageById.get(message.id) || message;
   if(db.deliveryHeld.get('customer',String(saved.id)))return null;
   if (saved.telegram_customer_message_id || customerDeliveryMessages.has(saved.id)) {
@@ -3572,6 +3586,7 @@ async function deliverCustomerReplyNow(ticket, message, chatId) {
   customerDeliveryMessages.add(saved.id);
   try {
     await waitForCustomerDeliverySlot(chatId);
+    if(db.getTicketById.get(fresh.id)?.status!=='open'&&(!closureDelivery.pending(fresh.id)||!validClosure.get(fresh.id)))return null;
     const sent = await sendMessageToCustomer(fresh, saved);
     if (!sent?.message_id) throw new Error('Telegram did not confirm customer delivery');
     db.updateTelegramCustomerDelivery.run(sent.message_id, saved.id);
@@ -4094,18 +4109,17 @@ async function closeTicketFromTelegram(ticket){
 
 async function processTicketClosures(options={}){
   if(shuttingDown)return 0;
+  retireOldClosures.run();
   return closureDelivery.process(async row=>{
     const ticket=db.getTicketById.get(row.ticket_id);if(!ticket||ticket.status!=='closed')return 'superseded';
     if(SINGLE_DIALOG)await supportDialogs.close(ticket);
     if(ticket.source==='telegram'){
       if(!tgEnabled())return false;
-      const current=db.getOpenTicketByTelegramCustomer.get(String(ticket.telegram_customer_id));
-      if(current&&current.id!==ticket.id)return 'superseded';
+      if(!validClosure.get(ticket.id))return 'superseded';
       const pending=db.db.prepare("SELECT COUNT(*) n FROM messages WHERE ticket_id=? AND sender='support' AND COALESCE(is_auto,0)=0 AND telegram_customer_message_id IS NULL").get(ticket.id).n;
       if(pending)return false;
     }
-    await applyTicketClosed(ticket,{customerReason:row.reason,extraMessageIds:JSON.parse(row.extra_ids)});
-    return true;
+    return applyTicketClosed(ticket,{customerReason:row.reason,extraMessageIds:JSON.parse(row.extra_ids)});
   },options);
 }
 async function notifyTicketClosed(ticket,{customerReason=cfg().telegramCustomerClosedBySupportText,extraMessageIds=[]}={}){
@@ -4125,9 +4139,9 @@ async function applyTicketClosed(ticket, {
     console.warn('[TG private] clear closed reminders:', tgError(error));
   });
   if (fresh.source === 'telegram' && fresh.telegram_customer_chat_id) {
-    await showClosedCustomerLauncher(fresh, customerReason, {
-      extraMessageIds
-    });
+    const sent=await showClosedCustomerLauncher(fresh,customerReason,{extraMessageIds});
+    if(sent==='superseded')return sent;
+    if(!sent)return false;
   }
   if (thread&&!SINGLE_DIALOG) {
     await setTopicStatus(thread, fresh, cfg().telegramClosedEmoji).catch(() => {});

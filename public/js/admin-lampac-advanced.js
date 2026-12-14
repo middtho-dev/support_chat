@@ -109,6 +109,9 @@ window.mountLampacAdvanced = function ({container, request, operation, toggle, p
       if(!managed&&Object.hasOwn(previous,key))inherit.push(key);
     });return {values,inherit};
   }
+  const deviceTools=document.createElement('div');
+  deviceTools.className='job-tools';
+  deviceTools.innerHTML='<input type="search" aria-label="Найти устройство" placeholder="Название, IP или ID"><select aria-label="Состояние устройств"><option value="">Все устройства</option><option value="online">На связи</option><option value="waiting">Ждут активации</option><option value="pending">Профиль не применён</option></select><small aria-live="polite"></small>';
   function renderDevices(data) {
     const pane=panes.devices, focus=document.activeElement, scroll=container.scrollTop;
     const retained=new Map([...pane.querySelectorAll('[data-record-key]')]
@@ -131,6 +134,21 @@ window.mountLampacAdvanced = function ({container, request, operation, toggle, p
       record.querySelector('[data-device-form] .save').disabled=fresh.querySelector('[data-device-form] .save').disabled;
       fresh.replaceWith(record);
     }
+    pane.prepend(deviceTools);
+    const [query,state,count]=deviceTools.children;
+    const devices=new Map(data.devices.map(d=>[String(d.id),d]));
+    const apply=()=>{
+      let shown=0;
+      const term=query.value.trim().toLowerCase();
+      for(const row of pane.querySelectorAll('[data-record-key]')){
+        const d=devices.get(row.dataset.recordKey);if(!d)continue;
+        const matches=!state.value||(state.value==='online'?Date.now()/1000-d.last<90:state.value==='waiting'?d.enabled===0:d.applied<d.revision);
+        row.hidden=!(matches&&[d.name,d.ip,d.id].join(' ').toLowerCase().includes(term));
+        if(!row.hidden)shown++;
+      }
+      count.textContent=shown+' из '+devices.size;
+    };
+    query.oninput=state.onchange=apply;apply();
     if(pane.contains(focus))focus.focus({preventScroll:true});
     container.scrollTop=scroll;
     panes.devices.querySelectorAll('[data-rename-form]').forEach(form=>form.onsubmit=async e=>{e.preventDefault();if(await operation('/devices',{action:'rename',id:data.devices[Number(form.dataset.renameForm)].id,name:form.elements.deviceName.value.trim()},'Устройство переименовано'))refresh(true);});
