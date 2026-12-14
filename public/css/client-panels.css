@@ -1,0 +1,25 @@
+/* Windows clients share the Workspace palette and control sizes. */
+:is(#talk,#kv9) [hidden],#talk #talk-result:empty{display:none!important}
+:is(#talk,#kv9) :is(.voice-actions,.wk-form-footer){flex-wrap:wrap;gap:10px}
+:is(#talk,#kv9) :is(.voice-section,.talk-user>div,.card,.client-dialog,.voice-field,.talk-user-actions){min-width:0;overflow-wrap:anywhere}
+:is(#talk,#kv9) .client-dialog{box-sizing:border-box;width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 40px);margin:auto;padding:20px;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+:is(#talk,#kv9) .client-dialog::backdrop{background:#000a}
+:is(#talk,#kv9) .client-dialog h3{margin:0 0 16px}
+:is(#talk,#kv9) .client-dialog .voice-actions{justify-content:flex-end;margin-top:18px}
+#kv9 .client-message{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel2)}
+#kv9 .client-message p{white-space:pre-wrap;margin:8px 0 0;color:var(--text)}
+#talk .client-search{display:block;width:100%;margin:12px 0}
+#talk .talk-user{border-color:var(--line)}
+#talk .talk-user small,#talk .talk-user code{opacity:1;color:var(--muted)}
+#talk .kv9-history{padding-left:0;list-style:none}
+#talk .kv9-history li{display:grid;gap:4px;padding-block:12px;border-top:1px solid var(--line)}
+#talk .kv9-history small,#talk #talk-fresh{color:var(--muted)}
+#talk #talk-settings-state:empty{display:none}
+#talk #talk-settings button+button{margin:6px 0 0 6px}
+@media(max-width:600px){
+ :is(#talk,#kv9) :is(.page-heading,.voice-actions){flex-wrap:wrap}
+ :is(#talk,#kv9) :is(input,textarea,select){font-size:16px}
+ #talk .talk-user-actions select{width:100%;flex-basis:100%;max-width:none}
+ #talk #talk-settings button+button{margin:8px 0 0}
+ #talk #talk-settings button{width:100%}
+}

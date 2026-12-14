@@ -127,7 +127,7 @@ function createMaintenance({
       backupOverdue,
       diskLevel,
       healthy: (!config.diskMonitoringEnabled || diskLevel !== 'critical') &&
-        (workspaceBackup.healthy || (config.backupEnabled && !state.lastBackupError && !backupOverdue))
+        (workspaceBackup.configured ? workspaceBackup.healthy : (config.backupEnabled && !state.lastBackupError && !backupOverdue))
     };
   }
 

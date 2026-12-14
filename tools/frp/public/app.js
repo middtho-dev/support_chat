@@ -86,7 +86,7 @@
     const search = $('frp-search').value.toLowerCase();
     $('frp-count').textContent = `(${devices.filter(d => d.online).length} онлайн / ${devices.length} всего)`;
     const filtered = devices.filter(d => `${d.name} ${d.ip} ${d.ports.map(p => `${p.name} ${p.port}`).join(' ')}`.toLowerCase().includes(search));
-    const controls = d => `<button type="button" class="ghost" data-edit-device="${esc(d.key)}">Изменить</button><button type="button" class="danger" data-delete-device="${esc(d.key)}">Удалить</button>`;
+    const controls = d => `${integration?'<button type="button" class="ghost" data-open-firmware>Прошивка</button>':''}<button type="button" class="ghost" data-edit-device="${esc(d.key)}">Изменить</button><button type="button" class="danger" data-delete-device="${esc(d.key)}">Удалить</button>`;
     const rows = filtered.map(d => `<tr><td>${link(d.primary, d.name)}${!d.primary ? '<br><small>Нет активного веб-туннеля</small>' : ''}</td><td data-label="IP-адрес">${esc(d.ip || '—')}</td><td data-label="Состояние">${d.stale ? 'Нет данных' : d.online ? '🟢 Онлайн' : 'Отключено'}</td><td data-label="Порты">${d.ports.map(p => `<span title="${esc(p.name)}">${esc(p.port ?? '—')}/${esc(p.type)}${/luci|web|http/i.test(p.name) ? ' · Веб' : /ssh/i.test(p.name) ? ' · SSH' : ''}${!p.online ? ' · отключён' : ''}</span>`).join('<br>') || 'Без туннелей'}</td><td data-label="Соединения">${d.online ? esc(d.connections) : '—'}</td><td data-label="Последняя активность">${d.lastSeen ? esc(new Date(d.lastSeen).toLocaleString('ru-RU')) : '—'}</td><td><div class="frp-device-actions">${controls(d)}</div></td></tr>`).join('') || '<tr><td colspan="7">Устройства не найдены</td></tr>';
     const mobile = $('frp-mobile-devices');
     const opened = new Set([...mobile.querySelectorAll('details[open]')].map(el => el.dataset.deviceKey));
@@ -145,6 +145,7 @@
   $('frp-refresh').addEventListener('click', load);
   $('frp-search').addEventListener('input', renderDevices);
   panel.addEventListener('click', event => {
+    if(integration&&event.target.closest('[data-open-firmware]'))return selectFrpTab('firmware');
     const edit = event.target.closest('[data-edit-device]');
     const remove = event.target.closest('[data-delete-device]');
     if (edit && !pending) openDevice(edit.dataset.editDevice);

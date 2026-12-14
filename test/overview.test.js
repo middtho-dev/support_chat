@@ -40,3 +40,21 @@ test('intentionally disabled modules do not count as service failures',async()=>
  const h=setup(async url=>response(url==='/api/admin/health'?{telegram:{configured:true,enabled:false},maintenance:{healthy:true}}:{config:{enabled:false},running:true,healthy:true,devices:[],clients:[],torrents:[]}));
  h.shell.render(state());await settle();assert.equal(h.node('overview-issues').textContent,0);assert.match(h.text(),/Выключен/);
 });
+
+test('host metrics preserve zero, omit unavailable samples and show blocked closures',async()=>{
+ const h=setup(async()=>response({hostMetrics:{cpuPercent:0,memoryPercent:null,uptimeSeconds:90061},maintenance:{healthy:true,disk:{usedPercent:36.8}},telegram:{configured:true,enabled:true,connected:true,closures:{blocked:2}}}));
+ h.shell.render(state('x',false));await settle();
+ assert.equal(h.node('ws-value-0').textContent,'0%');
+ assert.equal(h.node('ws-value-1').textContent,'—');
+ assert.equal(h.node('ws-meter-1').hidden,true);
+ assert.equal(h.node('ws-value-2').textContent,'37%');
+ assert.equal(h.node('ws-value-3').textContent,'1 д 1 ч 1 мин');
+ assert.match(h.node('overview-alert-detail').innerHTML,/data-module-target="blocked".*Заблокировано закрытий: 2/);
+});
+
+test('manager overview requests KV9, Talk and FRP firmware independently',async()=>{
+ const urls=[];
+ const h=setup(async url=>{urls.push(url);return response({});});
+ h.shell.render(state());await settle();
+ for(const path of ['kv9','talk/state','frp/firmware'])assert.ok(urls.includes('/api/admin/'+path));
+});

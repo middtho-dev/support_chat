@@ -7,7 +7,7 @@ test('closure delivery survives restart, retries errors, respects lease and fini
  const sql=new Database(':memory:');try{
   sql.exec("CREATE TABLE tickets(id TEXT PRIMARY KEY);INSERT INTO tickets VALUES ('one'),('two')");installTicketClosures(sql);let now=1000;
   const manager=()=>createTicketClosures(sql,{clock:()=>now});let q=manager();q.enqueue({id:'one'},'reason',[7]);q.enqueue({id:'one'},'duplicate',[8]);
-  await q.process(async()=>{throw Error('offline');});assert.deepEqual(q.diagnostics(),{pending:1,failed:1});
+  await q.process(async()=>{throw Error('offline');});assert.deepEqual(q.diagnostics(),{pending:1,failed:1,blocked:0});
   q=manager();assert.equal(await q.process(()=>assert.fail('backoff ignored')),0);now+=15000;
   await q.process(()=>false);assert.equal(q.pending('one'),true);now+=5000;
   let sends=0;await Promise.all([q.process(async()=>{sends++;await new Promise(r=>setTimeout(r,10));}),manager().process(()=>{sends++;})]);
@@ -33,4 +33,26 @@ test('workspace backup status rereads atomic replacement, detects overdue/failur
   fs.writeFileSync(file+'.tmp',JSON.stringify({ok:false,verified:true,lastSuccessAt:new Date(now).toISOString()}));fs.renameSync(file+'.tmp',file);
   assert.equal(workspaceBackupStatus(file,()=>now).healthy,false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('persisted blocked closures stop before the first retry, flood limits and transport failures retain backoff',async()=>{
+ const sql=new Database(':memory:');try{
+  sql.exec("CREATE TABLE tickets(id TEXT PRIMARY KEY);INSERT INTO tickets VALUES ('old'),('blocked'),('slow')");installTicketClosures(sql);
+  let now=Date.now();const q=createTicketClosures(sql,{clock:()=>now});
+  for(const id of ['old','blocked','slow'])q.enqueue({id},'Closed');
+  sql.prepare("UPDATE ticket_closure_delivery SET last_error=?,attempts=849 WHERE ticket_id='old'").run('ETELEGRAM: 403 Forbidden: bot was blocked by the user');
+  installTicketClosures(sql);
+  const sent=[];
+  await q.process(row=>{
+   sent.push(row.ticket_id);
+   if(row.ticket_id==='blocked')throw Object.assign(Error('redacted'),{response:{body:{error_code:403,description:'Forbidden: user is deactivated'}}});
+   throw Object.assign(Error('rate limited'),{response:{body:{error_code:429,parameters:{retry_after:1800}}}});
+  });
+  assert.equal(q.get('old').attempts,849);assert.equal(q.get('old').state,'blocked');
+  assert.equal(q.get('blocked').last_attempt_at,now);assert.equal(q.get('blocked').state,'blocked');
+  assert.equal(q.get('slow').next_retry_at,now+1800000);assert.deepEqual(sent.sort(),['blocked','slow']);
+  assert.deepEqual(q.diagnostics(),{pending:1,blocked:2,failed:3});
+  now+=1800001;installTicketClosures(sql);
+  const resumed=createTicketClosures(sql,{clock:()=>now});const calls=[];
+  await resumed.process(row=>calls.push(row.ticket_id));assert.deepEqual(calls,['slow']);
+ }finally{sql.close();}
 });

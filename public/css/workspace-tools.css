@@ -1,0 +1,16 @@
+.job-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.job-tools input,.job-tools select{flex:1 1 155px;min-width:0;max-width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;color:inherit;background:var(--panel);font:inherit}
+.job-tools small{color:var(--muted);font-variant-numeric:tabular-nums}
+.job-tools+* > [hidden],.lc-record[hidden]{display:none!important}
+@media(max-width:600px){.job-tools input,.job-tools select{font-size:16px;min-height:44px}}
+
+#side #read-all:disabled{display:none!important}
+#tlist:empty::after{content:'Нет обращений по выбранному фильтру';display:block;padding:24px 12px;color:var(--muted);text-align:center}
+@media(max-width:560px){
+ #side .side-head{padding:9px 12px;gap:8px}
+ #side .metrics{display:flex;justify-content:space-between;gap:5px;margin:0}
+ #side .metric{display:flex;align-items:baseline;gap:5px;background:none;border:0;padding:2px;min-width:0}
+ #side .metric b{font-size:16px}
+ #side .metric span{font-size:12px}
+ #side #srch{font-size:16px}
+}
